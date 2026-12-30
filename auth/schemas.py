@@ -24,5 +24,5 @@ class JWTSetting(BaseModel):
     
 class LoginResponse(BaseModel):
     user:User
-    jwt_token:str
+    access_token:str
     token_type:str

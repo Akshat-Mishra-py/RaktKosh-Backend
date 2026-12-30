@@ -7,7 +7,7 @@ identity provider to be used without changing the route interface.
 """
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Response, status
-from pydantic import SecretStr
+from pydantic import SecretStr, EmailStr
 from fastapi.security import OAuth2PasswordBearer
 from .schemas import User, JWTSetting, LoginResponse
 from typing import Annotated
@@ -23,6 +23,7 @@ oauth2_schema = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 def check_in_db(
     username: str | None = None,
+    email: str | None = None,
     password: SecretStr | None = None,
 ) -> User | None:
     """Create a user record for a supplied username.
@@ -40,9 +41,9 @@ def check_in_db(
         Replace this function with real credential verification before using the
         application outside development.
     """
-    if username is None:
+    if (username or email) is None:
         return None
-    return User(username=username, email=None)
+    return User(username=username, email=email)
 
 
 def get_secret_key() -> str:
@@ -109,7 +110,7 @@ def decode_token(token: str | None) -> User | None:
 
 async def get_current_user(
     header_token: Annotated[str | None, Depends(oauth2_schema)] = None,
-    cookie_token: Annotated[str | None, Cookie(alias="jwt_token")] = None,
+    cookie_token: Annotated[str | None, Cookie(alias="access_token")] = None,
 ) -> User | None:
     """Resolve the current user from a bearer header or JWT cookie.
 
@@ -140,6 +141,7 @@ async def get_current_user(
 def login(
     response: Response,
     username: Annotated[str | None, Form()] = None,
+    email: Annotated[EmailStr|None, Form()] = None,
     password: Annotated[SecretStr | None, Form()] = None,
     user: Annotated[User | None, Depends(get_current_user)] = None,
 ) -> LoginResponse:
@@ -154,19 +156,22 @@ def login(
         HTTPException: 401 Unauthorized when no valid token or credentials are
             supplied.
     """
-    if user:
-        authorized_user = user
+    print(username or email)
+    if (username or email) and password:
+        authorized_user = check_in_db(username, email, password) # Check via username or email
+        
     else:
-        authorized_user = check_in_db(username, password)
-        if authorized_user is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid username or password",
-            )
+        authorized_user = user
+        
+    if authorized_user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid username or password",
+                )
     token = generate_token(authorized_user)
-    response.set_cookie("jwt_token", token, httponly=True)
+    response.set_cookie("access_token", token, httponly=True)
     return LoginResponse(
         user=authorized_user,
-        jwt_token=token,
+        access_token=token,
         token_type="bearer",
     )
